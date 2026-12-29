@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fires of Illyria</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #0e0a07; overflow: hidden; touch-action: none; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem; padding: 1rem;
+	background: radial-gradient(circle at 50% 40%, #2c1d11, #0e0a07 70%); color: #d9c9a3; font: 1.1rem/1.5 Georgia, "Times New Roman", serif; text-align: center; }
+#wait h1 { margin: 0; font-size: 3rem; font-weight: normal; letter-spacing: .06em; color: #f0c25c; }
+#bar { width: min(26rem, 80vw); height: .6rem; border: 1px solid #a9792f; background: #1a120b; }
+#fill { height: 100%; width: 0; background: linear-gradient(#e0a43c, #9c3a1c); }
+#tip { color: #9b8a68; font-size: .95rem; max-width: 34rem; }
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="wait">
+	<h1 id="name"></h1>
+	<div id="bar"><div id="fill"></div></div>
+	<div id="say"></div>
+	<div id="tip"></div>
+</div>
+<script src="index.js"></script>
+<script>
+const SAYS = {
+	en: { name: "Fires of Illyria", load: "Loading", start: "Lighting the fires…", fail: "The game could not start.",
+		tip: "The first time takes a minute. Play with a mouse and a keyboard, and with the sound on.",
+		touch: "This game needs a computer with a mouse and a keyboard." },
+	bs: { name: "Vatre Ilirije", load: "Učitavanje", start: "Palimo vatre…", fail: "Igra se nije mogla pokrenuti.",
+		tip: "Prvi put traje oko minute. Igra se mišem i tastaturom, sa uključenim zvukom.",
+		touch: "Za ovu igru treba računar s mišem i tastaturom." },
+};
+const say = SAYS[/^(bs|hr|sr|sh)/i.test(navigator.language) ? "bs" : "en"];
+const el = (id) => document.getElementById(id);
+el("name").textContent = say.name;
+el("tip").textContent = matchMedia("(any-pointer: fine)").matches ? say.tip : say.touch;
+
+// The engine draws as many dots as the screen has. A slow computer asks for fewer (scripts/core/web.gd).
+const dots = Object.getOwnPropertyDescriptor(window, "devicePixelRatio").get;
+let lines = 1440;
+window.setLines = (n) => { lines = n; };
+Object.defineProperty(window, "devicePixelRatio", { get: () => Math.min(dots.call(window), Math.max(0.5, lines / Math.min(innerHeight, innerWidth * 9 / 16))) });
+
+// In a browser the engine leaves out the limiter on its master bus, so a big battle would crackle: one is put in here.
+const connect = AudioNode.prototype.connect;
+AudioNode.prototype.connect = function (to, ...rest) {
+	if (to instanceof AudioDestinationNode) {
+		const context = to.context;
+		if (!context.limiter) {
+			context.limiter = new DynamicsCompressorNode(context, { threshold: -6, knee: 3, ratio: 20, attack: 0.002, release: 0.15 });
+			connect.call(context.limiter, to);
+		}
+		return connect.call(this, context.limiter, ...rest);
+	}
+	return connect.call(this, to, ...rest);
+};
+
+const fail = (why) => {
+	console.error(why);
+	el("say").textContent = say.fail;
+	el("tip").textContent = String((why && why.message) || why);
+};
+const missing = Engine.getMissingFeatures({ threads: false });
+if (missing.length) {
+	fail(missing.join(", "));
+} else {
+	new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":92230504,"index.wasm":37695054},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}).startGame({
+		onProgress: (now, all) => {
+			if (!el("fill")) return;          // the last report can come after the game has started
+			const part = all > 0 ? now / all : 0;
+			el("fill").style.width = part * 100 + "%";
+			el("say").textContent = part < 1 ? `${say.load}  ${Math.floor(part * 100)} %` : say.start;
+		},
+	}).then(() => el("wait").remove(), fail);
+}
+</script>
+</body>
+</html>
+
